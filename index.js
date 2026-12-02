@@ -4,6 +4,10 @@ import fs from 'fs';
 import path from 'path';
 import inquirer from 'inquirer';
 import Handlebars from 'handlebars';
+import { fileURLToPath } from 'url';
+
+// Folder that contains this script, so templates are found no matter where the CLI is run from
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 
 // Helper function to recursively read all files in a directory
 function getAllFiles(dirPath, arrayOfFiles = []) {
@@ -57,11 +61,20 @@ async function runCLI() {
       name: 'themeColor',
       message: 'Choose a background theme color:',
       choices: ['#282c34', '#1a1a1a', '#4a154b']
+    },
+    {
+      type: 'confirm',
+      name: 'includeAnalytics',
+      message: 'Include the analytics script?',
+      default: false
     }
   ]);
 
-  // 3. Define paths (DELETE the duplicate 'const outputDir' line that was right here!)
-  const templateDir = path.join(process.cwd(), 'templates');
+  // 3. Define paths: use a local 'templates' folder if one exists, otherwise the one bundled with the CLI
+  const localTemplateDir = path.join(process.cwd(), 'templates');
+  const templateDir = fs.existsSync(localTemplateDir)
+    ? localTemplateDir
+    : path.join(scriptDir, 'templates');
 
   if (!fs.existsSync(templateDir)) {
     console.error(` Error: 'templates' folder not found at ${templateDir}`);
@@ -81,23 +94,21 @@ async function runCLI() {
     // Determine where the new file should be saved
     let outputPath = path.join(outputDir, relativePath);
 
-    // Read the raw file content
-    const fileContent = fs.readFileSync(templatePath, 'utf8');
-
     // If it's a Handlebars file, process it and strip the '.hbs' extension
     if (templatePath.endsWith('.hbs')) {
+      const fileContent = fs.readFileSync(templatePath, 'utf8');
       const template = Handlebars.compile(fileContent);
       const customizedContent = template(answers);
-      
-      outputPath = outputPath.replace('.hbs', ''); // e.g., index.html.hbs -> index.html
-      
+
+      outputPath = outputPath.slice(0, -'.hbs'.length); // e.g., index.html.hbs -> index.html
+
       fs.mkdirSync(path.dirname(outputPath), { recursive: true });
       fs.writeFileSync(outputPath, customizedContent, 'utf8');
       console.log(` Generated: ${path.relative(outputDir, outputPath)}`);
     } else {
-      // If it's a regular file (like raw CSS or images), just copy it directly
+      // If it's a regular file (like raw CSS or images), copy the bytes directly so binary files stay intact
       fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-      fs.writeFileSync(outputPath, fileContent, 'utf8');
+      fs.copyFileSync(templatePath, outputPath);
       console.log(`  Copied: ${path.relative(outputDir, outputPath)}`);
     }
   });
